@@ -53,7 +53,6 @@ td.actions{white-space:nowrap;text-align:right}
 .skeleton{height:84px;border-radius:12px;margin-bottom:12px;background:linear-gradient(90deg,var(--surface),#EDF1F8,var(--surface));background-size:200% 100%;animation:sh 1s infinite linear}.skeleton.short{width:60%}
 @keyframes sh{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
-
 </style>
 <style>
 body{display:flex;min-height:100vh}
@@ -131,7 +130,6 @@ body,.main{background:#F5F8FF}
 .hero{background:var(--royal);color:#fff;border-radius:18px;padding:26px 28px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px}
 .hero h1{color:#fff;font-size:1.7rem}.hero p{color:#DCE7FF;max-width:520px}
 .hero-role{background:rgba(255,255,255,.16);padding:6px 14px;border-radius:999px;font-weight:600;font-size:.85rem}
-
 </style>
 <style>
 @media (max-width:1100px){.stats,.quick{grid-template-columns:repeat(2,1fr)}.date{display:none}.role span{display:none}.week{grid-template-columns:repeat(6,200px)}}
@@ -147,7 +145,6 @@ body,.main{background:#F5F8FF}
   .toolbar select,.toolbar .search{width:100%;flex:1 1 100%}.event{flex-direction:column;gap:10px}
   .modal-card{padding:18px}.toasts{left:12px;right:12px}.banner span{font-size:.76rem}
 }
-
 </style>
 <style>
 /* ---------- Landing page (all selectors scoped, app styles untouched) ---------- */
@@ -175,7 +172,7 @@ body:not(.is-landing)>#landing{display:none}
 .lp-toggle{display:none;width:42px;height:42px;place-items:center;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--navy);cursor:pointer}
 .lp-toggle .c,.lp-open .lp-toggle .o{display:none}.lp-open .lp-toggle .c{display:inline}
 
-.lp-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 22px;border:1px solid transparent;border-radius:10px;font:inherit;font-weight:600;font-size:.95rem;cursor:pointer;transition:background .15s,border-color .15s,transform .15s}
+.lp-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 22px;border:1px solid transparent;border-radius:10px;font:inherit;font-weight:600;font-size:.95rem;cursor:pointer;transition:background .15s,border-color .15s,transform .1s}
 .lp-btn:hover{transform:translateY(-1px)}
 .lp-btn.solid{background:var(--navy);color:#fff}.lp-btn.solid:hover{background:var(--royal)}
 .lp-btn.outline{background:#fff;color:var(--navy);border-color:#C5D3EE}.lp-btn.outline:hover{border-color:var(--royal);background:var(--sky)}
@@ -222,7 +219,7 @@ body:not(.is-landing)>#landing{display:none}
 .lp-tag{display:inline-block;font:600 .68rem 'Inter',sans-serif;color:var(--amber);background:#FEF0C7;border-radius:999px;padding:1px 8px;margin-left:8px;vertical-align:2px}
 
 .lp-creator{display:grid;grid-template-columns:240px 1fr;gap:40px;max-width:920px;margin:auto;padding:36px}
-.lp-avatar{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:14px;border:1px dashed #A9BCE3;background:var(--sky);color:var(--royal);font-weight:600;font-size:.85rem}
+.lp-avatar{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;object-position:top center;border-radius:14px;border:1px solid var(--line);background:var(--sky);box-shadow:0 10px 24px rgba(11,31,75,.1)}
 #landing .lp-avatar svg{width:38px;height:38px}
 .lp-creator h3{font-size:1.5rem}#landing .lp-role{margin:2px 0 14px;color:var(--royal);font-weight:600}
 .lp-creator h4{margin-top:18px;font-size:.92rem}
@@ -284,7 +281,6 @@ body:not(.is-landing)>#landing{display:none}
 .lp-avatar-box strong{font-size:.92rem;color:var(--navy)}
 .lp-avatar-box span{font-size:.78rem;color:var(--muted);line-height:1.4}
 .lp-future-note{font-size:.82rem;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-top:12px}
-
 </style>
 </head>
 <body class="is-landing">
@@ -392,23 +388,25 @@ body:not(.is-landing)>#landing{display:none}
       <div class="lp-wrap">
         <div class="lp-head lp-reveal"><p class="lp-eyebrow">About the creator</p><h2>Built with a Vision. Created for Campus.</h2></div>
         <div class="lp-card lp-creator lp-reveal">
-          <!-- Admin photograph placeholder: replace with <img class="lp-avatar" src="nishant-chandel.jpg" alt="Nishant Chandel" loading="lazy"> when hosting your photo file -->
-          <div class="lp-avatar-box" role="img" aria-label="Placeholder for founder and developer photograph">
-            <i data-lucide="camera" aria-hidden="true" style="width:34px;height:34px;color:var(--royal)"></i>
-            <strong>[YOUR PHOTO]</strong>
-            <span>Creator photo placeholder (Nishant Chandel)</span>
+          <div>
+            <!-- Save your photo as nishant-chandel.jpg in the same folder as index.html -->
+            <img class="lp-avatar" src="nishant-chandel.jpg" alt="Nishant Chandel — Founder &amp; Developer of CampusOne" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+            <div class="lp-avatar-box" style="display:none" role="img" aria-label="Nishant Chandel photo">
+              <i data-lucide="user" aria-hidden="true" style="width:34px;height:34px;color:var(--royal)"></i>
+              <strong>NISHANT CHANDEL</strong>
+              <span>Place <code>nishant-chandel.jpg</code> in the website folder to display your photo</span>
+            </div>
           </div>
           <div>
-            <h3>[YOUR NAME]</h3>
+            <h3>Nishant Chandel</h3>
             <p class="lp-role">Founder &amp; Developer</p>
             <p>CampusOne was created to bring everyday campus notices, weekly class schedules, study materials, campus events, and directories into one organized web workspace.</p>
             <h4>Vision</h4>
-            <p>[YOUR VISION FOR CAMPUSONE]</p>
+            <p>To bridge the gap between students, faculty, and administration through a unified, accessible, and student-first digital campus platform—eliminating scattered notices and manual processes so every member of the university can focus on learning, collaboration, and growth.</p>
             <h4>Current technologies</h4>
             <ul class="lp-chips"><li>HTML</li><li>CSS</li><li>JavaScript</li><li>LocalStorage</li><li>IndexedDB</li></ul>
             <p class="lp-future-note">Planned for a later phase: backend services, authentication, and cloud database integration.</p>
-            <!-- Replace href="#" with your LinkedIn profile URL -->
-            <a class="lp-btn outline sm" href="#" data-linkedin target="_blank" rel="noopener"><i data-lucide="linkedin" aria-hidden="true"></i> LinkedIn</a>
+            <a class="lp-btn outline sm" href="https://www.linkedin.com/in/nishant-chandel01" data-linkedin target="_blank" rel="noopener"><i data-lucide="linkedin" aria-hidden="true"></i> LinkedIn</a>
           </div>
         </div>
       </div>
@@ -419,10 +417,10 @@ body:not(.is-landing)>#landing{display:none}
         <div class="lp-reveal">
           <p class="lp-eyebrow">Contact</p>
           <h2>Let's Connect</h2>
-          <p class="lp-lead">Have questions, feedback or suggestions? We'd love to hear from you.</p>
+          <p class="lp-lead">Have questions, feedback or suggestions? Reach out directly to Nishant Chandel.</p>
           <ul class="lp-contact">
-            <li><span class="lp-icon"><i data-lucide="mail" aria-hidden="true"></i></span><div><b>Email</b><span>[YOUR EMAIL]</span></div></li>
-            <li><span class="lp-icon"><i data-lucide="linkedin" aria-hidden="true"></i></span><div><b>LinkedIn</b><a href="#" data-linkedin target="_blank" rel="noopener">[YOUR LINKEDIN URL]</a></div></li>
+            <li><span class="lp-icon"><i data-lucide="mail" aria-hidden="true"></i></span><div><b>Email</b><a href="mailto:chandelnishant302@gmail.com">chandelnishant302@gmail.com</a></div></li>
+            <li><span class="lp-icon"><i data-lucide="linkedin" aria-hidden="true"></i></span><div><b>LinkedIn</b><a href="https://www.linkedin.com/in/nishant-chandel01" data-linkedin target="_blank" rel="noopener">linkedin.com/in/nishant-chandel01</a></div></li>
           </ul>
         </div>
         <!-- Design placeholder only: nothing is submitted or sent -->
@@ -447,9 +445,9 @@ body:not(.is-landing)>#landing{display:none}
         <p class="lp-foot-tag">Your Campus. Your Community. Your Future.</p>
       </div>
       <nav aria-label="Footer"><h4>Quick links</h4><a href="#home">Home</a><a href="#about">About</a><a href="#features">Features</a><a href="#portals">Portals</a><a href="#overview">Open dashboard</a></nav>
-      <div><h4>Contact</h4><a href="#contact">Contact us</a><span>[YOUR EMAIL]</span><a href="#" data-linkedin target="_blank" rel="noopener">LinkedIn</a></div>
+      <div><h4>Contact</h4><a href="#contact">Contact us</a><a href="mailto:chandelnishant302@gmail.com">chandelnishant302@gmail.com</a><a href="https://www.linkedin.com/in/nishant-chandel01" data-linkedin target="_blank" rel="noopener">LinkedIn</a></div>
     </div>
-    <div class="lp-wrap lp-copy">&copy; 2026 CampusOne. All rights reserved.</div>
+    <div class="lp-wrap lp-copy">&copy; 2026 CampusOne by Nishant Chandel. All rights reserved.</div>
   </footer>
   <button class="lp-top" id="lp-top" type="button" aria-label="Back to top"><svg class="" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
 </div>
@@ -546,7 +544,6 @@ window.CO = { views: {}, add: {} };
     const first = f.querySelector('input,select,textarea'); if (first) first.focus();
   };
 })();
-
 </script>
 <script>
 (function () {
@@ -597,7 +594,6 @@ window.CO = { views: {}, add: {} };
     };
   };
 })();
-
 </script>
 <script>
 (function () {
@@ -640,7 +636,6 @@ window.CO = { views: {}, add: {} };
     };
   };
 })();
-
 </script>
 <script>
 (function () {
@@ -698,7 +693,6 @@ window.CO = { views: {}, add: {} };
     };
   };
 })();
-
 </script>
 <script>
 (function () {
@@ -738,7 +732,6 @@ window.CO = { views: {}, add: {} };
     };
   };
 })();
-
 </script>
 <script>
 /* CampusOne landing page: show/hide, mobile menu, active link, reveal, back to top */
@@ -791,7 +784,6 @@ window.CO = { views: {}, add: {} };
     root.querySelectorAll('.lp-reveal').forEach(el => io.observe(el));
   }
 })();
-
 </script>
 <script>
 /* CampusOne app shell: routing, overview, directories, settings, search */
@@ -931,7 +923,9 @@ window.CO = { views: {}, add: {} };
   };
   render(false);
 })();
-
 </script>
 </body>
 </html>
+```
+
+Saari details update ho gayi hain—bas apni photo file ko `nishant-chandel.jpg` naam se `index.html` ke saath folder mein rakh dena. Agle changes ke liye bataiye!
