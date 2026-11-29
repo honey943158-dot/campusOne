@@ -131,3 +131,12 @@ body,.main{background:#F5F8FF}
   .modal-card{padding:18px}.toasts{left:12px;right:12px}.banner span{font-size:.76rem}
 }
 .side-links{margin-top:auto;display:grid;gap:4px;padding:0 8px 12px;font-size:.84rem;font-weight:600}.side-links a{display:flex;align-items:center;padding:4px 0}.side-links+.side-note{margin-top:0}
+
+/* Access gate: the app stays hidden until the role is verified */
+body:not(.is-verified)>.sidebar,body:not(.is-verified)>.scrim,body:not(.is-verified)>.main,body:not(.is-verified)>.modal{display:none}
+body.is-verified>.gate{display:none}
+.gate{margin:auto;padding:24px;text-align:center;max-width:420px}
+.gate .row{justify-content:center;margin-top:14px}.gate [hidden]{display:none}
+
+/* Phones: icon-only Logout keeps the search box usable; the role stays on the Overview banner */
+@media (max-width:560px){.role b{display:none}.role .btn{width:38px;height:38px;padding:0;gap:0;justify-content:center;font-size:0}.role .btn i,.role .btn svg{margin:0}}

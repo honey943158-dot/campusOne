@@ -12,7 +12,15 @@ window.CO = { views: {}, add: {} };
   CO.todayName = () => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date().getDay()];
   CO.fmtDate = s => new Date(s + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   CO.fmtTime = t => { const [h, m] = t.split(':').map(Number); return ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' AM' : ' PM'); };
-  CO.can = () => CO.role !== 'Student';
+  /* Permissions per verified role. The role is set once by js/auth-guard.js and never read from browser storage.
+     These checks govern the interface only; they are not a substitute for server-side security rules. */
+  const PERMS = { Student: [], Faculty: ['notices', 'timetable', 'resources', 'events'], Admin: ['notices', 'timetable', 'resources', 'events', 'students', 'faculty', 'reset'] };
+  let role = null;
+  Object.defineProperty(CO, 'role', { get: () => role });
+  CO.setRole = r => { if (!role && Object.hasOwn(PERMS, r)) role = r; };
+  CO.can = what => !!role && PERMS[role].includes(what);
+  CO.allow = what => { if (CO.can(what)) return true; CO.toast('You do not have permission to do that.', 'error'); return false; };
+  CO.verifyRole = async () => null; /* replaced by js/auth-guard.js */
   CO.SUBJECTS = ['Applied Mathematics', 'OOP in C++', 'Computational Thinking', 'Basic Electrical & Electronics', 'English & Communication Skills'];
   CO.SEMS = [1, 2, 3, 4, 5, 6, 7, 8].map(n => 'Semester ' + n);
 
@@ -24,9 +32,12 @@ window.CO = { views: {}, add: {} };
     }
   };
   CO.reset = async () => {
+    if (!CO.allow('reset')) return false;
+    if ((await CO.verifyRole()) !== 'Admin') { CO.toast('Could not confirm Admin access. Nothing was cleared.', 'error'); return false; }
     Object.keys(localStorage).filter(k => k.startsWith(P) && k !== P + 'role').forEach(k => localStorage.removeItem(k));
     try { await CO.db.clear(); } catch (e) { }
     CO.init();
+    return true;
   };
 
   const open = () => new Promise((res, rej) => { const r = indexedDB.open('campusone-files', 1); r.onupgradeneeded = () => r.result.createObjectStore('files', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -72,6 +83,7 @@ window.CO = { views: {}, add: {} };
   const CATS = ['Academic', 'Examination', 'Events', 'Administrative', 'Placement'], PRI = ['High', 'Medium', 'Low'];
   const q = { s: '', c: 'All' };
   function edit(id) {
+    if (!CO.allow('notices')) return;
     const cur = CO.load('notices', []).find(n => n.id === id);
     CO.form({
       title: cur ? 'Edit notice' : 'New notice', submit: cur ? 'Save changes' : 'Post notice',
@@ -84,6 +96,7 @@ window.CO = { views: {}, add: {} };
         { name: 'body', label: 'Details', type: 'textarea', required: true, validate: v => v.length < 10 ? 'Add a little more detail (10+ characters).' : '' }
       ],
       onSave: d => {
+        if (!CO.allow('notices')) return false;
         const l = CO.load('notices', []);
         if (cur) Object.assign(l.find(n => n.id === id), d); else l.unshift({ id: CO.uid(), ...d });
         if (CO.save('notices', l)) { CO.toast(cur ? 'Notice updated' : 'Notice posted'); CO.refresh(); } else return false;
@@ -92,7 +105,7 @@ window.CO = { views: {}, add: {} };
   }
   CO.add.notice = () => edit();
   CO.views.notices = el => {
-    el.innerHTML = CO.head('Notice Board', 'Announcements for students and faculty.', CO.can() ? '<button class="btn primary" id="add"><i data-lucide="plus"></i>New notice</button>' : '') +
+    el.innerHTML = CO.head('Notice Board', 'Announcements for students and faculty.', CO.can('notices') ? '<button class="btn primary" id="add"><i data-lucide="plus"></i>New notice</button>' : '') +
       `<div class="toolbar"><div class="search"><i data-lucide="search"></i><input id="ns" type="search" placeholder="Search notices" value="${CO.esc(q.s)}"></div>
        <select id="nc" aria-label="Category">${['All', ...CATS].map(c => `<option ${c === q.c ? 'selected' : ''}>${c}</option>`).join('')}</select></div><div id="nl"></div>`;
     const list = () => {
@@ -101,7 +114,7 @@ window.CO = { views: {}, add: {} };
       document.getElementById('nl').innerHTML = items.length ? items.map(n => `<article class="notice p-${n.priority}">
         <div class="row"><span class="badge ${n.priority}">${n.priority} priority</span><span class="badge soft">${n.category}</span><span class="muted small">${CO.fmtDate(n.date)}</span></div>
         <h3>${CO.esc(n.title)}</h3><p>${CO.esc(n.body)}</p>
-        ${CO.can() ? `<div class="row actions"><button class="btn ghost sm" data-edit="${n.id}"><i data-lucide="pencil"></i>Edit</button><button class="btn ghost sm danger-text" data-del="${n.id}"><i data-lucide="trash-2"></i>Delete</button></div>` : ''}</article>`).join('')
+        ${CO.can('notices') ? `<div class="row actions"><button class="btn ghost sm" data-edit="${n.id}"><i data-lucide="pencil"></i>Edit</button><button class="btn ghost sm danger-text" data-del="${n.id}"><i data-lucide="trash-2"></i>Delete</button></div>` : ''}</article>`).join('')
         : CO.empty('inbox', 'No notices found', q.s || q.c !== 'All' ? 'Try a different search or category.' : 'New notices will appear here.');
       CO.icons();
     };
@@ -112,7 +125,7 @@ window.CO = { views: {}, add: {} };
     document.getElementById('nl').onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.edit) edit(b.dataset.edit);
-      if (b.dataset.del) CO.confirm('Delete this notice? This cannot be undone.', () => { CO.save('notices', CO.load('notices', []).filter(n => n.id !== b.dataset.del)); CO.toast('Notice deleted'); CO.refresh(); });
+      if (b.dataset.del) CO.confirm('Delete this notice? This cannot be undone.', () => { if (!CO.allow('notices')) return; CO.save('notices', CO.load('notices', []).filter(n => n.id !== b.dataset.del)); CO.toast('Notice deleted'); CO.refresh(); });
     };
   };
 })();
@@ -120,6 +133,7 @@ window.CO = { views: {}, add: {} };
   const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   CO.todaySlots = () => CO.load('timetable', []).filter(t => t.day === CO.todayName()).sort((a, b) => a.start.localeCompare(b.start));
   function edit(id) {
+    if (!CO.allow('timetable')) return;
     const cur = CO.load('timetable', []).find(t => t.id === id);
     CO.form({
       title: cur ? 'Edit class' : 'Add class', submit: cur ? 'Save changes' : 'Add class', values: cur || { day: 'Monday', start: '09:00', end: '10:00' },
@@ -132,6 +146,7 @@ window.CO = { views: {}, add: {} };
         { name: 'end', label: 'End time', type: 'time', required: true, validate: (v, d) => d.start && v <= d.start ? 'End time must be after start time.' : '' }
       ],
       onSave: d => {
+        if (!CO.allow('timetable')) return false;
         const l = CO.load('timetable', []);
         if (cur) Object.assign(l.find(t => t.id === id), d); else l.push({ id: CO.uid(), ...d });
         if (CO.save('timetable', l)) { CO.toast(cur ? 'Class updated' : 'Class added'); CO.refresh(); } else return false;
@@ -141,18 +156,18 @@ window.CO = { views: {}, add: {} };
   CO.add.cls = () => edit();
   CO.views.timetable = el => {
     const all = CO.load('timetable', []);
-    el.innerHTML = CO.head('Timetable', 'Weekly class schedule.', CO.can() ? '<button class="btn primary" id="add"><i data-lucide="plus"></i>Add class</button>' : '') +
+    el.innerHTML = CO.head('Timetable', 'Weekly class schedule.', CO.can('timetable') ? '<button class="btn primary" id="add"><i data-lucide="plus"></i>Add class</button>' : '') +
       (all.length ? `<div class="week">${DAYS.map(d => {
         const items = all.filter(t => t.day === d).sort((a, b) => a.start.localeCompare(b.start));
         return `<section class="day ${d === CO.todayName() ? 'today' : ''}"><h3>${d}${d === CO.todayName() ? '<span class="badge">Today</span>' : ''}</h3>` +
           (items.map(t => `<div class="slot"><div class="time">${CO.fmtTime(t.start)} to ${CO.fmtTime(t.end)}</div><strong>${CO.esc(t.subject)}</strong><span class="muted small">${CO.esc(t.faculty)}</span><span class="muted small"><i data-lucide="door-open"></i>${CO.esc(t.room)}</span>
-          ${CO.can() ? `<div class="row actions"><button class="icon-btn sm" aria-label="Edit" data-edit="${t.id}"><i data-lucide="pencil"></i></button><button class="icon-btn sm danger-text" aria-label="Delete" data-del="${t.id}"><i data-lucide="trash-2"></i></button></div>` : ''}</div>`).join('') || '<p class="muted small">No classes</p>') + '</section>';
-      }).join('')}</div>` : CO.empty('calendar-x', 'The timetable is empty', CO.can() ? 'Use Add class to build the schedule.' : 'Classes will appear here once added.'));
+          ${CO.can('timetable') ? `<div class="row actions"><button class="icon-btn sm" aria-label="Edit" data-edit="${t.id}"><i data-lucide="pencil"></i></button><button class="icon-btn sm danger-text" aria-label="Delete" data-del="${t.id}"><i data-lucide="trash-2"></i></button></div>` : ''}</div>`).join('') || '<p class="muted small">No classes</p>') + '</section>';
+      }).join('')}</div>` : CO.empty('calendar-x', 'The timetable is empty', CO.can('timetable') ? 'Use Add class to build the schedule.' : 'Classes will appear here once added.'));
     const add = document.getElementById('add'); if (add) add.onclick = () => edit();
     el.onclick = e => {
       const b = e.target.closest('button[data-edit],button[data-del]'); if (!b) return;
       if (b.dataset.edit) edit(b.dataset.edit);
-      if (b.dataset.del) CO.confirm('Delete this class from the timetable?', () => { CO.save('timetable', CO.load('timetable', []).filter(t => t.id !== b.dataset.del)); CO.toast('Class deleted'); CO.refresh(); });
+      if (b.dataset.del) CO.confirm('Delete this class from the timetable?', () => { if (!CO.allow('timetable')) return; CO.save('timetable', CO.load('timetable', []).filter(t => t.id !== b.dataset.del)); CO.toast('Class deleted'); CO.refresh(); });
     };
   };
 })();
@@ -160,6 +175,7 @@ window.CO = { views: {}, add: {} };
   const q = { s: '', sub: 'All', sem: 'All' }, OK = ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt'], MAX = 10 * 1024 * 1024;
   const size = b => b ? (b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1) + ' MB') : '-';
   function upload() {
+    if (!CO.allow('resources')) return;
     CO.form({
       title: 'Upload resource', submit: 'Upload', note: 'Stored in this browser only. Allowed: PDF, DOC, DOCX, PPT, PPTX, TXT up to 10 MB.',
       values: { subject: CO.SUBJECTS[0], semester: CO.SEMS[0] },
@@ -170,6 +186,7 @@ window.CO = { views: {}, add: {} };
         { name: 'semester', label: 'Semester', type: 'select', options: CO.SEMS, required: true }
       ],
       onSave: async d => {
+        if (!CO.allow('resources')) return false;
         const id = CO.uid();
         try { await CO.db.put(id, d.file); } catch (e) { CO.toast('Could not store the file in this browser.', 'error'); return false; }
         const l = CO.load('resources', []);
@@ -187,7 +204,7 @@ window.CO = { views: {}, add: {} };
   }
   CO.views.resources = el => {
     const sel = (id, label, arr, cur) => `<select id="${id}" aria-label="${label}">${['All ' + label.toLowerCase() + 's', ...arr].map((o, i) => `<option value="${i ? o : 'All'}" ${(i ? o : 'All') === cur ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
-    el.innerHTML = CO.head('Study Resources', 'Notes, question banks and reference material.', CO.can() ? '<button class="btn primary" id="add"><i data-lucide="upload"></i>Upload file</button>' : '') +
+    el.innerHTML = CO.head('Study Resources', 'Notes, question banks and reference material.', CO.can('resources') ? '<button class="btn primary" id="add"><i data-lucide="upload"></i>Upload file</button>' : '') +
       '<div class="notice-inline"><i data-lucide="hard-drive"></i><span>Uploaded files live only in this browser. They are not shared with other users or devices.</span></div>' +
       `<div class="toolbar"><div class="search"><i data-lucide="search"></i><input id="rs" type="search" placeholder="Search resources" value="${CO.esc(q.s)}"></div>${sel('rsub', 'Subject', CO.SUBJECTS, q.sub)}${sel('rsem', 'Semester', CO.SEMS, q.sem)}</div><div id="rl"></div>`;
     const list = () => {
@@ -195,7 +212,7 @@ window.CO = { views: {}, add: {} };
       const items = CO.load('resources', []).filter(r => (q.sub === 'All' || r.subject === q.sub) && (q.sem === 'All' || r.semester === q.sem) && (r.title + r.fileName).toLowerCase().includes(t)).sort((a, b) => b.date.localeCompare(a.date));
       document.getElementById('rl').innerHTML = items.length ? `<div class="table-wrap"><table><thead><tr><th>Title</th><th>Subject</th><th>Semester</th><th>Uploaded</th><th>Size</th><th></th></tr></thead><tbody>${items.map(r => `<tr>
         <td><strong>${CO.esc(r.title)}</strong><div class="muted small">${CO.esc(r.fileName)}</div></td><td>${CO.esc(r.subject)}</td><td>${r.semester}</td><td>${CO.fmtDate(r.date)}</td><td>${size(r.size)}</td>
-        <td class="actions"><button class="btn ghost sm" data-dl="${r.id}" ${r.hasFile ? '' : 'disabled'}><i data-lucide="download"></i>Download</button>${CO.can() ? `<button class="icon-btn sm danger-text" aria-label="Delete" data-del="${r.id}"><i data-lucide="trash-2"></i></button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+        <td class="actions"><button class="btn ghost sm" data-dl="${r.id}" ${r.hasFile ? '' : 'disabled'}><i data-lucide="download"></i>Download</button>${CO.can('resources') ? `<button class="icon-btn sm danger-text" aria-label="Delete" data-del="${r.id}"><i data-lucide="trash-2"></i></button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
         : CO.empty('folder-open', 'No resources found', q.s || q.sub !== 'All' || q.sem !== 'All' ? 'Try changing the search or filters.' : 'Uploaded files will appear here.');
       CO.icons();
     };
@@ -207,12 +224,13 @@ window.CO = { views: {}, add: {} };
     document.getElementById('rl').onclick = e => {
       const b = e.target.closest('button'); if (!b || b.disabled) return;
       if (b.dataset.dl) download(b.dataset.dl);
-      if (b.dataset.del) CO.confirm('Delete this resource and its stored file?', async () => { try { await CO.db.del(b.dataset.del); } catch (x) { } CO.save('resources', CO.load('resources', []).filter(r => r.id !== b.dataset.del)); CO.toast('Resource deleted'); CO.refresh(); });
+      if (b.dataset.del) CO.confirm('Delete this resource and its stored file?', async () => { if (!CO.allow('resources')) return; try { await CO.db.del(b.dataset.del); } catch (x) { } CO.save('resources', CO.load('resources', []).filter(r => r.id !== b.dataset.del)); CO.toast('Resource deleted'); CO.refresh(); });
     };
   };
 })();
 (function () {
   function edit(id) {
+    if (!CO.allow('events')) return;
     const cur = CO.load('events', []).find(e => e.id === id);
     CO.form({
       title: cur ? 'Edit event' : 'Add event', submit: cur ? 'Save changes' : 'Add event', values: cur || { time: '10:00' },
@@ -224,6 +242,7 @@ window.CO = { views: {}, add: {} };
         { name: 'description', label: 'Description', type: 'textarea', required: true, validate: v => v.length < 10 ? 'Add a little more detail (10+ characters).' : '' }
       ],
       onSave: d => {
+        if (!CO.allow('events')) return false;
         const l = CO.load('events', []);
         if (cur) Object.assign(l.find(e => e.id === id), d); else l.push({ id: CO.uid(), ...d });
         if (CO.save('events', l)) { CO.toast(cur ? 'Event updated' : 'Event added'); CO.refresh(); } else return false;
@@ -233,18 +252,18 @@ window.CO = { views: {}, add: {} };
   CO.add.event = () => edit();
   const card = e => `<article class="event"><div class="date-chip"><b>${new Date(e.date + 'T00:00').getDate()}</b><span>${new Date(e.date + 'T00:00').toLocaleString('en-IN', { month: 'short' })}</span></div>
     <div><h3>${CO.esc(e.title)}</h3><div class="muted small"><i data-lucide="clock"></i>${CO.fmtTime(e.time)} &nbsp; <i data-lucide="map-pin"></i>${CO.esc(e.venue)}</div><p>${CO.esc(e.description)}</p>
-    ${CO.can() ? `<div class="row actions"><button class="btn ghost sm" data-edit="${e.id}"><i data-lucide="pencil"></i>Edit</button><button class="btn ghost sm danger-text" data-del="${e.id}"><i data-lucide="trash-2"></i>Delete</button></div>` : ''}</div></article>`;
+    ${CO.can('events') ? `<div class="row actions"><button class="btn ghost sm" data-edit="${e.id}"><i data-lucide="pencil"></i>Edit</button><button class="btn ghost sm danger-text" data-del="${e.id}"><i data-lucide="trash-2"></i>Delete</button></div>` : ''}</div></article>`;
   CO.views.events = el => {
     const all = CO.load('events', []), t = CO.today();
     const up = all.filter(e => e.date >= t).sort((a, b) => a.date.localeCompare(b.date)), past = all.filter(e => e.date < t).sort((a, b) => b.date.localeCompare(a.date));
-    el.innerHTML = CO.head('Campus Events', 'What is happening on campus.', CO.can() ? '<button class="btn primary" id="add"><i data-lucide="plus"></i>Add event</button>' : '') +
-      '<h2 class="sec">Upcoming events</h2>' + (up.length ? up.map(card).join('') : CO.empty('calendar-off', 'No upcoming events', CO.can() ? 'Use Add event to schedule one.' : 'Check back soon.')) +
+    el.innerHTML = CO.head('Campus Events', 'What is happening on campus.', CO.can('events') ? '<button class="btn primary" id="add"><i data-lucide="plus"></i>Add event</button>' : '') +
+      '<h2 class="sec">Upcoming events</h2>' + (up.length ? up.map(card).join('') : CO.empty('calendar-off', 'No upcoming events', CO.can('events') ? 'Use Add event to schedule one.' : 'Check back soon.')) +
       (past.length ? '<h2 class="sec">Past events</h2><div class="past">' + past.map(card).join('') + '</div>' : '');
     const add = document.getElementById('add'); if (add) add.onclick = () => edit();
     el.onclick = ev => {
       const b = ev.target.closest('button[data-edit],button[data-del]'); if (!b) return;
       if (b.dataset.edit) edit(b.dataset.edit);
-      if (b.dataset.del) CO.confirm('Delete this event?', () => { CO.save('events', CO.load('events', []).filter(x => x.id !== b.dataset.del)); CO.toast('Event deleted'); CO.refresh(); });
+      if (b.dataset.del) CO.confirm('Delete this event?', () => { if (!CO.allow('events')) return; CO.save('events', CO.load('events', []).filter(x => x.id !== b.dataset.del)); CO.toast('Event deleted'); CO.refresh(); });
     };
   };
 })();
@@ -252,9 +271,7 @@ window.CO = { views: {}, add: {} };
 (function () {
   const NAV = [['overview', 'Overview', 'layout-dashboard'], ['notices', 'Notice Board', 'megaphone'], ['timetable', 'Timetable', 'calendar-days'], ['resources', 'Study Resources', 'library'],
     ['events', 'Campus Events', 'calendar-check'], ['students', 'Student Information', 'graduation-cap'], ['faculty', 'Faculty Information', 'users'], ['settings', 'Settings', 'settings']];
-  const ROLES = ['Student', 'Faculty', 'Admin'], $ = id => document.getElementById(id);
-  CO.init();
-  CO.role = ROLES.includes(CO.load('role', 'Student')) ? CO.load('role', 'Student') : 'Student';
+  const $ = id => document.getElementById(id);
   CO.head = (t, s, a = '') => `<div class="page-head"><div><h1>${t}</h1><p class="muted">${s}</p></div><div class="actions">${a}</div></div>`;
   CO.empty = (i, t, s) => `<div class="empty"><i data-lucide="${i}"></i><h3>${t}</h3><p class="muted">${s}</p></div>`;
   CO.icons = () => window.lucide && lucide.createIcons();
@@ -262,9 +279,7 @@ window.CO = { views: {}, add: {} };
   const route = () => { const h = location.hash.slice(1); return NAV.some(n => n[0] === h) ? h : 'overview'; };
   let token = 0;
   function render(instant) {
-    const hash = location.hash.slice(1);
-    if (CO.landing.handles(hash)) { token++; CO.closeModal(); hide(); CO.landing.show(hash); CO.icons(); return; }
-    CO.landing.hide();
+    if (!CO.role) return;
     const v = route(), el = $('view'), my = ++token;
     $('nav').innerHTML = NAV.map(n => `<a href="#${n[0]}" class="${n[0] === v ? 'active' : ''}" ${n[0] === v ? 'aria-current="page"' : ''}><i data-lucide="${n[2]}"></i>${n[1]}</a>`).join('');
     document.title = NAV.find(n => n[0] === v)[1] + ' | CampusOne';
@@ -277,8 +292,6 @@ window.CO = { views: {}, add: {} };
   document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) { location.hash = g.dataset.go; hide(); } const a = e.target.closest('[data-add]'); if (a) CO.add[a.dataset.add](); });
 
   /* shell */
-  $('role').innerHTML = ROLES.map(r => `<option ${r === CO.role ? 'selected' : ''}>${r}</option>`).join('');
-  $('role').onchange = e => { CO.role = e.target.value; CO.save('role', CO.role); CO.toast('Viewing as ' + CO.role); render(true); };
   $('date').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   $('menu').onclick = () => document.body.classList.add('nav-open');
   $('scrim').onclick = () => document.body.classList.remove('nav-open');
@@ -311,7 +324,7 @@ window.CO = { views: {}, add: {} };
       Faculty: [['notice', 'megaphone', 'Post a notice'], ['cls', 'calendar-plus', 'Add a class'], ['resource', 'upload', 'Upload material'], ['event', 'party-popper', 'Add an event']],
       Admin: [['notice', 'megaphone', 'Post a notice'], ['event', 'party-popper', 'Add an event'], ['student', 'user-plus', 'Add a student'], ['faculty', 'user-plus', 'Add a faculty member']] }[CO.role];
     const li = (arr, f, empty) => arr.length ? arr.map(f).join('') : `<p class="muted small">${empty}</p>`;
-    el.innerHTML = `<section class="hero"><div><h1>Welcome to CampusOne</h1><p>Lamrin Tech Skills University, Punjab. Notices, timetable, study material and events in one place.</p></div><span class="hero-role">Viewing as ${CO.role}</span></section>
+    el.innerHTML = `<section class="hero"><div><h1>Welcome to CampusOne</h1><p>Lamrin Tech Skills University, Punjab. Notices, timetable, study material and events in one place.</p></div><span class="hero-role">Signed in as ${CO.role}</span></section>
       <div class="stats">
         <div class="stat"><span class="muted small">Students</span><b>${CO.load('students', []).length}</b></div>
         <div class="stat"><span class="muted small">Faculty</span><b>${CO.load('faculty', []).length}</b></div>
@@ -330,6 +343,7 @@ window.CO = { views: {}, add: {} };
   const dq = { students: { s: '', d: 'All' }, faculty: { s: '', d: 'All' } };
   const DEPTS = ['CSE', 'ECE', 'Mechanical', 'Civil', 'Management', 'Mathematics', 'English', 'Other'];
   function editPerson(kind, id) {
+    if (!CO.allow(kind)) return;
     const cur = CO.load(kind, []).find(x => x.id === id), st = kind === 'students', word = st ? 'student' : 'faculty member';
     CO.form({
       title: (cur ? 'Edit ' : 'Add ') + word, submit: cur ? 'Save changes' : 'Add ' + word, values: cur || { dept: 'CSE', sem: 'Semester 1' },
@@ -340,6 +354,7 @@ window.CO = { views: {}, add: {} };
         st ? { name: 'rollNo', label: 'Roll number', required: true } : { name: 'area', label: 'Subject or specialization', required: true }
       ],
       onSave: d => {
+        if (!CO.allow(kind)) return false;
         const l = CO.load(kind, []);
         if (cur) Object.assign(l.find(x => x.id === id), d); else l.push({ id: CO.uid(), ...d });
         if (CO.save(kind, l)) { CO.toast(cur ? 'Details updated' : 'Added to directory'); CO.refresh(); } else return false;
@@ -350,15 +365,15 @@ window.CO = { views: {}, add: {} };
   ['students', 'faculty'].forEach(kind => {
     CO.views[kind] = el => {
       const st = kind === 'students', data = CO.load(kind, []), q = dq[kind], depts = ['All', ...new Set(data.map(x => x.dept))];
-      el.innerHTML = CO.head(st ? 'Student Information' : 'Faculty Information', st ? 'Student directory.' : 'Faculty directory.', CO.can() ? `<button class="btn primary" id="add"><i data-lucide="user-plus"></i>Add ${st ? 'student' : 'faculty member'}</button>` : '') +
+      el.innerHTML = CO.head(st ? 'Student Information' : 'Faculty Information', st ? 'Student directory.' : 'Faculty directory.', CO.can(kind) ? `<button class="btn primary" id="add"><i data-lucide="user-plus"></i>Add ${st ? 'student' : 'faculty member'}</button>` : '') +
         `<div class="toolbar"><div class="search"><i data-lucide="search"></i><input id="ds" type="search" placeholder="Search by name" value="${CO.esc(q.s)}"></div>
         <select id="dd" aria-label="Department">${depts.map(d => `<option value="${d}" ${d === q.d ? 'selected' : ''}>${d === 'All' ? 'All departments' : d}</option>`).join('')}</select></div><div id="dl"></div>`;
       const list = () => {
         const r = data.filter(x => (q.d === 'All' || x.dept === q.d) && x.name.toLowerCase().includes(q.s.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
         $('dl').innerHTML = r.length ? `<div class="dir">${r.map(x => `<div class="person"><span class="avatar">${CO.esc(x.name.replace(/^(Dr\.|Prof\.) /, '').split(' ').map(w => w[0]).join('').slice(0, 2))}</span><div><b>${CO.esc(x.name)}</b>
           <div class="muted small">${CO.esc(x.dept)}, ${CO.esc(st ? x.sem : x.role)}</div><div class="muted small">${st ? 'Roll no. ' + CO.esc(x.rollNo) : 'Subject: ' + CO.esc(x.area)}</div></div>
-          ${CO.can() ? `<span class="row actions"><button class="icon-btn sm" aria-label="Edit" data-edit="${x.id}"><i data-lucide="pencil"></i></button><button class="icon-btn sm danger-text" aria-label="Delete" data-del="${x.id}"><i data-lucide="trash-2"></i></button></span>` : ''}</div>`).join('')}</div>`
-          : CO.empty(st ? 'graduation-cap' : 'users', data.length ? 'No matches found' : `No ${st ? 'students' : 'faculty'} added yet`, data.length ? 'Try a different name or department.' : CO.can() ? 'Use the add button to start the directory.' : 'Records will appear here once added.');
+          ${CO.can(kind) ? `<span class="row actions"><button class="icon-btn sm" aria-label="Edit" data-edit="${x.id}"><i data-lucide="pencil"></i></button><button class="icon-btn sm danger-text" aria-label="Delete" data-del="${x.id}"><i data-lucide="trash-2"></i></button></span>` : ''}</div>`).join('')}</div>`
+          : CO.empty(st ? 'graduation-cap' : 'users', data.length ? 'No matches found' : `No ${st ? 'students' : 'faculty'} added yet`, data.length ? 'Try a different name or department.' : CO.can(kind) ? 'Use the add button to start the directory.' : 'Records will appear here once added.');
         CO.icons();
       };
       list();
@@ -368,20 +383,28 @@ window.CO = { views: {}, add: {} };
       $('dl').onclick = e => {
         const b = e.target.closest('button'); if (!b) return;
         if (b.dataset.edit) editPerson(kind, b.dataset.edit);
-        if (b.dataset.del) CO.confirm('Remove this record from the directory?', () => { CO.save(kind, CO.load(kind, []).filter(x => x.id !== b.dataset.del)); CO.toast('Record removed'); CO.refresh(); }, 'Remove');
+        if (b.dataset.del) CO.confirm('Remove this record from the directory?', () => { if (!CO.allow(kind)) return; CO.save(kind, CO.load(kind, []).filter(x => x.id !== b.dataset.del)); CO.toast('Record removed'); CO.refresh(); }, 'Remove');
       };
     };
   });
 
   /* settings */
   CO.views.settings = el => {
+    const admin = CO.can('reset');
     el.innerHTML = CO.head('Settings', 'Preferences for this browser.') +
-      `<section class="card narrow"><h3>View as</h3><p class="muted small">Students can view everything. Faculty and Admin can also add, edit and delete records.</p>
-        <div class="seg" id="seg">${ROLES.map(r => `<button class="${r === CO.role ? 'on' : ''}" data-r="${r}">${r}</button>`).join('')}</div></section>
-      <section class="card narrow"><h3>Data</h3><p class="muted small">Everything you add is saved in this browser only. Clearing removes all notices, classes, events, resources and directory records.</p>
-        <button class="btn danger" id="reset"><i data-lucide="trash-2"></i>Clear all data</button></section>`;
-    $('seg').onclick = e => { const b = e.target.closest('button'); if (b) { $('role').value = b.dataset.r; $('role').onchange({ target: $('role') }); } };
-    $('reset').onclick = () => CO.confirm('Clear all data and uploaded files? This cannot be undone.', async () => { await CO.reset(); CO.toast('All data cleared'); render(true); }, 'Clear data');
+      `<section class="card narrow"><h3>Data</h3><p class="muted small">${admin ? 'Everything you add is saved in this browser only. Clearing removes all notices, classes, events, resources and directory records.' : 'Records are saved in this browser only. Only an Admin can clear them.'}</p>
+        ${admin ? '<button class="btn danger" id="reset"><i data-lucide="trash-2"></i>Clear all data</button>' : ''}</section>`;
+    const reset = $('reset');
+    if (reset) reset.onclick = () => CO.allow('reset') && CO.confirm('Clear all data and uploaded files? This cannot be undone.', async () => { if (!(await CO.reset())) return; CO.toast('All data cleared'); render(true); }, 'Clear data');
   };
-  render(false);
+
+  /* started once by js/auth-guard.js after Firestore confirms the role */
+  CO.start = role => {
+    if (CO.role) return;
+    CO.setRole(role);
+    if (!CO.role) return;
+    CO.init();
+    $('role-label').textContent = CO.role;
+    render(false);
+  };
 })();
