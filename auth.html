@@ -138,13 +138,37 @@ function setBusy(state, source) {
   $('btnGoogle').querySelector('span').textContent = state && source === 'google' ? 'Signing in...' : 'Continue with Google';
 }
 
+/* Temporary diagnostics. Reports only the failing step, the error code and fixed descriptions.
+   Raw error text, error and user objects, form values and tokens are never logged or shown. */
+let profileStep = '';
+const REASONS = [
+  [/database\b.*(does not exist|not found)/i, 'database-not-found'],
+  [/api has not been used|api\b.*disabled|service_disabled/i, 'firestore-api-disabled'],
+  [/datastore mode/i, 'database-in-datastore-mode'],
+  [/offline|network|connection/i, 'network-or-offline'],
+  [/insufficient permissions|permission.denied/i, 'permission-refused'],
+  [/quota|resource.exhausted/i, 'quota-exceeded'],
+  [/invalid data|unsupported field/i, 'invalid-write-data']
+];
+function diagnose(step, er) {
+  const code = er && typeof er.code === 'string' && /^[a-z/-]{1,60}$/.test(er.code) ? er.code : 'no-code';
+  const type = er && ['FirebaseError', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'Error'].includes(er.name) ? er.name : 'unknown';
+  const match = REASONS.find(([pattern]) => pattern.test(String((er && er.message) || '')));
+  const reason = match ? match[1] : 'unrecognised';
+  console.error('[CampusOne diagnostics]', JSON.stringify({ step, code, type, reason }));
+  return ` (Error code: ${code}, step: ${step})`;
+}
+
 /* Creates the Student profile only when none exists. Safe to run twice; never overwrites a profile. */
 async function ensureStudentProfile(user, preferredName) {
   const name = [preferredName, user.displayName, user.email, 'Student']
     .map(v => String(v || '').trim()).find(Boolean).slice(0, 100);
   const ref = doc(db, 'users', user.uid);
+  profileStep = 'profile-transaction-start';
   await runTransaction(db, async tx => {
+    profileStep = 'profile-transaction-read';
     if ((await tx.get(ref)).exists()) return;
+    profileStep = 'profile-transaction-commit';
     tx.set(ref, { name, email: user.email || '', role: 'Student', createdAt: serverTimestamp() });
   });
 }
@@ -166,16 +190,17 @@ async function resolveRoleAndRedirect(user) {
   try {
     snap = await getDocFromServer(ref);
   } catch (er) {
-    await denyAndSignOut(ERR[er.code] || 'Could not verify your role from Firestore. Dashboard access is blocked.');
+    await denyAndSignOut((ERR[er.code] || 'Could not verify your role from Firestore. Dashboard access is blocked.') + diagnose('role-read', er));
     return;
   }
 
   if (!snap.exists()) {
     try {
       await ensureStudentProfile(user);
+      profileStep = 'profile-verify-read';
       snap = await getDocFromServer(ref);
     } catch (er) {
-      await denyAndSignOut(ERR[er.code] || 'Failed to provision student profile in Firestore. Dashboard access is blocked.');
+      await denyAndSignOut((ERR[er.code] || 'Failed to provision student profile in Firestore. Dashboard access is blocked.') + diagnose(profileStep, er));
       return;
     }
   }
@@ -250,7 +275,7 @@ $('fUp').onsubmit = async e => {
     try {
       await ensureStudentProfile(cred.user, nm);
     } catch (fsErr) {
-      await denyAndSignOut(ERR[fsErr.code] || 'Account created, but saving your Student profile to Firestore failed. Please contact support.');
+      await denyAndSignOut((ERR[fsErr.code] || 'Account created, but saving your Student profile to Firestore failed. Please contact support.') + diagnose(profileStep, fsErr));
       return;
     }
     await resolveRoleAndRedirect(cred.user);
