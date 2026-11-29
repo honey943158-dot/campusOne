@@ -79,7 +79,7 @@ input.bad{border-color:var(--red)}
 
       <form id="fUp" novalidate hidden>
         <h2>Create your account</h2><p class="sub">New accounts start with student access.</p>
-        <label class="field"><span>Full name</span><input id="upName" autocomplete="name" placeholder="Your full name"><small class="err"></small></label>
+        <label class="field"><span>Full name</span><input id="upName" maxlength="100" autocomplete="name" placeholder="Your full name"><small class="err"></small></label>
         <label class="field"><span>Email</span><input id="upEmail" type="email" autocomplete="email" placeholder="you@example.com"><small class="err"></small></label>
         <label class="field"><span>Password</span><div class="pw"><input id="upPass" type="password" autocomplete="new-password" placeholder="At least 6 characters"><button type="button" data-show="upPass">Show</button></div><small class="err"></small></label>
         <label class="field"><span>Confirm password</span><input id="upPass2" type="password" autocomplete="new-password" placeholder="Re-enter password"><small class="err"></small></label>
@@ -93,20 +93,10 @@ input.bad{border-color:var(--red)}
 </div>
 
 <script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, sendPasswordResetEmail, GoogleAuthProvider, signInWithPopup, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, sendPasswordResetEmail, GoogleAuthProvider, signInWithPopup, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { doc, getDocFromServer, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { auth, db } from "./js/firebase-config.js";
 
-const firebaseConfig = {
-  apiKey: "AIzaSyCPfs9IZZ461GWHlH2MpN895QGe0p3hrcM",
-  authDomain: "campusone-b3cba.firebaseapp.com",
-  projectId: "campusone-b3cba",
-  storageBucket: "campusone-b3cba.firebasestorage.app",
-  messagingSenderId: "769763549194",
-  appId: "1:769763549194:web:2dba1a4e7a7d938eabbff3",
-  measurementId: "G-LJNE7RC9ME"
-};
-const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
 const googleProvider = new GoogleAuthProvider();
 const $ = id => document.getElementById(id);
 let busy = false;
@@ -138,13 +128,25 @@ const say = (t, type) => { const m = $('msg'); m.textContent = t; m.className = 
 const bad = (input, text) => { input.classList.toggle('bad', !!text); input.closest('.field').querySelector('.err').textContent = text || ''; return !text; };
 const emailOk = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
-function setBusy(state) {
+function setBusy(state, source) {
   busy = state;
   $('btnIn').disabled = state;
   $('btnUp').disabled = state;
   $('btnGoogle').disabled = state;
-  $('btnIn').textContent = state ? 'Signing in...' : 'Sign in';
-  $('btnUp').textContent = state ? 'Creating account...' : 'Create account';
+  $('btnIn').textContent = state && source !== 'google' && source !== 'up' ? 'Signing in...' : 'Sign in';
+  $('btnUp').textContent = state && source === 'up' ? 'Creating account...' : 'Create account';
+  $('btnGoogle').querySelector('span').textContent = state && source === 'google' ? 'Signing in...' : 'Continue with Google';
+}
+
+/* Creates the Student profile only when none exists. Safe to run twice; never overwrites a profile. */
+async function ensureStudentProfile(user, preferredName) {
+  const name = [preferredName, user.displayName, user.email, 'Student']
+    .map(v => String(v || '').trim()).find(Boolean).slice(0, 100);
+  const ref = doc(db, 'users', user.uid);
+  await runTransaction(db, async tx => {
+    if ((await tx.get(ref)).exists()) return;
+    tx.set(ref, { name, email: user.email || '', role: 'Student', createdAt: serverTimestamp() });
+  });
 }
 
 async function denyAndSignOut(message) {
@@ -153,30 +155,25 @@ async function denyAndSignOut(message) {
   setBusy(false);
 }
 
-async function resolveRoleAndRedirect(user, fallbackName) {
+async function resolveRoleAndRedirect(user) {
   if (!user || !user.uid) {
     await denyAndSignOut('Could not verify your account session.');
     return;
   }
 
+  const ref = doc(db, 'users', user.uid);
   let snap;
   try {
-    snap = await getDoc(doc(db, 'users', user.uid));
+    snap = await getDocFromServer(ref);
   } catch (er) {
     await denyAndSignOut(ERR[er.code] || 'Could not verify your role from Firestore. Dashboard access is blocked.');
     return;
   }
 
   if (!snap.exists()) {
-    const cleanName = (user.displayName || fallbackName || user.email || 'Student').trim();
     try {
-      await setDoc(doc(db, 'users', user.uid), {
-        name: cleanName,
-        email: user.email || '',
-        role: 'Student',
-        createdAt: serverTimestamp()
-      });
-      snap = await getDoc(doc(db, 'users', user.uid));
+      await ensureStudentProfile(user);
+      snap = await getDocFromServer(ref);
     } catch (er) {
       await denyAndSignOut(ERR[er.code] || 'Failed to provision student profile in Firestore. Dashboard access is blocked.');
       return;
@@ -185,14 +182,14 @@ async function resolveRoleAndRedirect(user, fallbackName) {
 
   const data = snap.exists() ? snap.data() : null;
   const role = data && typeof data.role === 'string' ? data.role.trim() : '';
-  const target = ROLE_ROUTES[role];
+  const target = Object.hasOwn(ROLE_ROUTES, role) ? ROLE_ROUTES[role] : '';
 
   if (!target) {
     await denyAndSignOut('Your account does not have a valid role assigned. Dashboard access is blocked.');
     return;
   }
 
-  location.href = target;
+  location.replace(target);
 }
 
 function tab(up) {
@@ -225,7 +222,7 @@ $('fIn').onsubmit = async e => {
 
 $('btnGoogle').onclick = async () => {
   say('');
-  setBusy(true);
+  setBusy(true, 'google');
   try {
     const cred = await signInWithPopup(auth, googleProvider);
     await resolveRoleAndRedirect(cred.user);
@@ -246,22 +243,17 @@ $('fUp').onsubmit = async e => {
   ].every(Boolean);
   if (!ok) return;
 
-  setBusy(true);
+  setBusy(true, 'up');
   try {
     const cred = await createUserWithEmailAndPassword(auth, em, pw);
     await updateProfile(cred.user, { displayName: nm });
     try {
-      await setDoc(doc(db, 'users', cred.user.uid), {
-        name: nm,
-        email: em,
-        role: 'Student',
-        createdAt: serverTimestamp()
-      });
+      await ensureStudentProfile(cred.user, nm);
     } catch (fsErr) {
       await denyAndSignOut(ERR[fsErr.code] || 'Account created, but saving your Student profile to Firestore failed. Please contact support.');
       return;
     }
-    await resolveRoleAndRedirect(cred.user, nm);
+    await resolveRoleAndRedirect(cred.user);
   } catch (er) {
     say(ERR[er.code] || 'Could not create the account. Please try again.', 'error');
     setBusy(false);
@@ -279,12 +271,20 @@ $('forgot').onclick = async () => {
   }
 };
 
+/* Only the session that exists when this page opens is redirected automatically,
+   so a sign-up in another tab cannot race with this one. */
+let firstAuthState = true;
 onAuthStateChanged(auth, async u => {
-  if (u && !busy) {
+  const initial = firstAuthState;
+  firstAuthState = false;
+  if (initial && u && !busy) {
     setBusy(true);
     await resolveRoleAndRedirect(u);
   }
 });
+
+/* A page restored by the Back button must not keep disabled buttons or old state. */
+window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 </script>
 </body>
 </html>
