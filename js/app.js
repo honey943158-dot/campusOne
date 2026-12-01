@@ -5,7 +5,17 @@ window.CO = { views: {}, add: {} };
   CO.load = (k, d) => { try { const v = localStorage.getItem(P + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } };
   CO.save = (k, v) => { try { localStorage.setItem(P + k, JSON.stringify(v)); return true; } catch (e) { CO.toast('Browser storage is full or unavailable.', 'error'); return false; } };
   CO.uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  CO.esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  /* DOM builders. Text is always added as text nodes, so stored or typed values are never parsed as HTML.
+     Tag and attribute names must be constants in this file; only values and text may come from data. */
+  const kids = list => list.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false && c !== '');
+  CO.h = (tag, attrs, ...children) => {
+    const node = document.createElement(tag);
+    Object.entries(attrs || {}).forEach(([k, v]) => { if (v !== null && v !== undefined && v !== false) node.setAttribute(k, v === true ? '' : String(v)); });
+    node.append(...kids(children).map(c => c instanceof Node ? c : String(c)));
+    return node;
+  };
+  CO.put = (node, ...children) => node.replaceChildren(...kids(children).map(c => c instanceof Node ? c : String(c)));
+  CO.icon = name => CO.h('i', { 'data-lucide': name });
   const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
   const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
   CO.today = () => iso(new Date());
@@ -19,6 +29,8 @@ window.CO = { views: {}, add: {} };
   Object.defineProperty(CO, 'role', { get: () => role });
   CO.setRole = r => { if (!role && Object.hasOwn(PERMS, r)) role = r; };
   CO.can = what => !!role && PERMS[role].includes(what);
+  /* The student directory is shown to Faculty and Admin only. */
+  CO.canSee = view => !!role && (view !== 'students' || role === 'Faculty' || role === 'Admin');
   CO.allow = what => { if (CO.can(what)) return true; CO.toast('You do not have permission to do that.', 'error'); return false; };
   CO.verifyRole = async () => null; /* replaced by js/auth-guard.js */
   CO.SUBJECTS = ['Applied Mathematics', 'OOP in C++', 'Computational Thinking', 'Basic Electrical & Electronics', 'English & Communication Skills'];
@@ -48,23 +60,28 @@ window.CO = { views: {}, add: {} };
     const t = document.createElement('div'); t.className = 'toast ' + type; t.setAttribute('role', type === 'error' ? 'alert' : 'status'); t.textContent = msg;
     document.getElementById('toasts').appendChild(t); setTimeout(() => t.remove(), 3500);
   };
-  CO.openModal = html => { const m = document.getElementById('modal'); m.querySelector('.modal-card').innerHTML = html; m.classList.add('open'); };
+  CO.openModal = (...content) => { const m = document.getElementById('modal'); CO.put(m.querySelector('.modal-card'), ...content); m.classList.add('open'); };
   CO.closeModal = () => document.getElementById('modal').classList.remove('open');
   document.addEventListener('click', e => { if (e.target.id === 'modal' || e.target.closest('[data-close]')) CO.closeModal(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') CO.closeModal(); });
   CO.confirm = (msg, onYes, label = 'Delete') => {
-    CO.openModal(`<h3>Please confirm</h3><p>${msg}</p><div class="modal-actions"><button class="btn ghost" data-close>Cancel</button><button class="btn danger" id="yes">${label}</button></div>`);
+    const h = CO.h;
+    CO.openModal(h('h3', null, 'Please confirm'), h('p', null, msg),
+      h('div', { class: 'modal-actions' }, h('button', { class: 'btn ghost', 'data-close': true }, 'Cancel'), h('button', { class: 'btn danger', id: 'yes' }, label)));
     document.getElementById('yes').onclick = async () => { await onYes(); CO.closeModal(); };
   };
   CO.form = ({ title, fields, values = {}, submit = 'Save', note = '', onSave }) => {
+    const h = CO.h;
     const inputs = fields.map(f => {
       const v = values[f.name] == null ? '' : values[f.name]; let inp;
-      if (f.type === 'select') inp = `<select name="${f.name}">${f.options.map(o => `<option ${o == v ? 'selected' : ''}>${CO.esc(o)}</option>`).join('')}</select>`;
-      else if (f.type === 'textarea') inp = `<textarea name="${f.name}" rows="3">${CO.esc(v)}</textarea>`;
-      else inp = `<input name="${f.name}" type="${f.type || 'text'}" ${f.accept ? `accept="${f.accept}"` : ''} value="${f.type === 'file' ? '' : CO.esc(v)}">`;
-      return `<label class="field"><span>${f.label}${f.required ? ' *' : ''}</span>${inp}<small class="err"></small></label>`;
-    }).join('');
-    CO.openModal(`<h3>${title}</h3>${note ? `<p class="muted small">${note}</p>` : ''}<form novalidate>${inputs}<div class="modal-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">${submit}</button></div></form>`);
+      if (f.type === 'select') inp = h('select', { name: f.name }, f.options.map(o => h('option', { selected: o == v }, o)));
+      else if (f.type === 'textarea') inp = h('textarea', { name: f.name, rows: 3 }, v);
+      else inp = h('input', { name: f.name, type: f.type || 'text', accept: f.accept, value: f.type === 'file' ? '' : v });
+      return h('label', { class: 'field' }, h('span', null, f.label + (f.required ? ' *' : '')), inp, h('small', { class: 'err' }));
+    });
+    CO.openModal(h('h3', null, title), note && h('p', { class: 'muted small' }, note),
+      h('form', { novalidate: true }, inputs, h('div', { class: 'modal-actions' },
+        h('button', { type: 'button', class: 'btn ghost', 'data-close': true }, 'Cancel'), h('button', { class: 'btn primary' }, submit))));
     const f = document.querySelector('#modal form');
     f.addEventListener('submit', async e => {
       e.preventDefault(); let ok = true; const data = {};
@@ -105,17 +122,22 @@ window.CO = { views: {}, add: {} };
   }
   CO.add.notice = () => edit();
   CO.views.notices = el => {
-    el.innerHTML = CO.head('Notice Board', 'Announcements for students and faculty.', CO.can('notices') ? '<button class="btn primary" id="add"><i data-lucide="plus"></i>New notice</button>' : '') +
-      `<div class="toolbar"><div class="search"><i data-lucide="search"></i><input id="ns" type="search" placeholder="Search notices" value="${CO.esc(q.s)}"></div>
-       <select id="nc" aria-label="Category">${['All', ...CATS].map(c => `<option ${c === q.c ? 'selected' : ''}>${c}</option>`).join('')}</select></div><div id="nl"></div>`;
+    const h = CO.h;
+    CO.put(el, CO.head('Notice Board', 'Announcements for students and faculty.', CO.can('notices') && h('button', { class: 'btn primary', id: 'add' }, CO.icon('plus'), 'New notice')),
+      h('div', { class: 'toolbar' },
+        h('div', { class: 'search' }, CO.icon('search'), h('input', { id: 'ns', type: 'search', placeholder: 'Search notices', value: q.s })),
+        h('select', { id: 'nc', 'aria-label': 'Category' }, ['All', ...CATS].map(c => h('option', { selected: c === q.c }, c)))),
+      h('div', { id: 'nl' }));
     const list = () => {
       const t = q.s.toLowerCase();
       const items = CO.load('notices', []).filter(n => (q.c === 'All' || n.category === q.c) && (n.title + n.body).toLowerCase().includes(t)).sort((a, b) => b.date.localeCompare(a.date));
-      document.getElementById('nl').innerHTML = items.length ? items.map(n => `<article class="notice p-${n.priority}">
-        <div class="row"><span class="badge ${n.priority}">${n.priority} priority</span><span class="badge soft">${n.category}</span><span class="muted small">${CO.fmtDate(n.date)}</span></div>
-        <h3>${CO.esc(n.title)}</h3><p>${CO.esc(n.body)}</p>
-        ${CO.can('notices') ? `<div class="row actions"><button class="btn ghost sm" data-edit="${n.id}"><i data-lucide="pencil"></i>Edit</button><button class="btn ghost sm danger-text" data-del="${n.id}"><i data-lucide="trash-2"></i>Delete</button></div>` : ''}</article>`).join('')
-        : CO.empty('inbox', 'No notices found', q.s || q.c !== 'All' ? 'Try a different search or category.' : 'New notices will appear here.');
+      CO.put(document.getElementById('nl'), items.length ? items.map(n => h('article', { class: 'notice p-' + CO.level(n.priority) },
+        h('div', { class: 'row' }, h('span', { class: 'badge ' + CO.level(n.priority) }, `${n.priority} priority`), h('span', { class: 'badge soft' }, n.category), h('span', { class: 'muted small' }, CO.fmtDate(n.date))),
+        h('h3', null, n.title), h('p', null, n.body),
+        CO.can('notices') && h('div', { class: 'row actions' },
+          h('button', { class: 'btn ghost sm', 'data-edit': n.id }, CO.icon('pencil'), 'Edit'),
+          h('button', { class: 'btn ghost sm danger-text', 'data-del': n.id }, CO.icon('trash-2'), 'Delete'))))
+        : CO.empty('inbox', 'No notices found', q.s || q.c !== 'All' ? 'Try a different search or category.' : 'New notices will appear here.'));
       CO.icons();
     };
     list();
@@ -156,13 +178,18 @@ window.CO = { views: {}, add: {} };
   CO.add.cls = () => edit();
   CO.views.timetable = el => {
     const all = CO.load('timetable', []);
-    el.innerHTML = CO.head('Timetable', 'Weekly class schedule.', CO.can('timetable') ? '<button class="btn primary" id="add"><i data-lucide="plus"></i>Add class</button>' : '') +
-      (all.length ? `<div class="week">${DAYS.map(d => {
+    const h = CO.h;
+    const slot = t => h('div', { class: 'slot' }, h('div', { class: 'time' }, `${CO.fmtTime(t.start)} to ${CO.fmtTime(t.end)}`), h('strong', null, t.subject),
+      h('span', { class: 'muted small' }, t.faculty), h('span', { class: 'muted small' }, CO.icon('door-open'), t.room),
+      CO.can('timetable') && h('div', { class: 'row actions' },
+        h('button', { class: 'icon-btn sm', 'aria-label': 'Edit', 'data-edit': t.id }, CO.icon('pencil')),
+        h('button', { class: 'icon-btn sm danger-text', 'aria-label': 'Delete', 'data-del': t.id }, CO.icon('trash-2'))));
+    CO.put(el, CO.head('Timetable', 'Weekly class schedule.', CO.can('timetable') && h('button', { class: 'btn primary', id: 'add' }, CO.icon('plus'), 'Add class')),
+      all.length ? h('div', { class: 'week' }, DAYS.map(d => {
         const items = all.filter(t => t.day === d).sort((a, b) => a.start.localeCompare(b.start));
-        return `<section class="day ${d === CO.todayName() ? 'today' : ''}"><h3>${d}${d === CO.todayName() ? '<span class="badge">Today</span>' : ''}</h3>` +
-          (items.map(t => `<div class="slot"><div class="time">${CO.fmtTime(t.start)} to ${CO.fmtTime(t.end)}</div><strong>${CO.esc(t.subject)}</strong><span class="muted small">${CO.esc(t.faculty)}</span><span class="muted small"><i data-lucide="door-open"></i>${CO.esc(t.room)}</span>
-          ${CO.can('timetable') ? `<div class="row actions"><button class="icon-btn sm" aria-label="Edit" data-edit="${t.id}"><i data-lucide="pencil"></i></button><button class="icon-btn sm danger-text" aria-label="Delete" data-del="${t.id}"><i data-lucide="trash-2"></i></button></div>` : ''}</div>`).join('') || '<p class="muted small">No classes</p>') + '</section>';
-      }).join('')}</div>` : CO.empty('calendar-x', 'The timetable is empty', CO.can('timetable') ? 'Use Add class to build the schedule.' : 'Classes will appear here once added.'));
+        return h('section', { class: 'day ' + (d === CO.todayName() ? 'today' : '') }, h('h3', null, d, d === CO.todayName() && h('span', { class: 'badge' }, 'Today')),
+          items.length ? items.map(slot) : h('p', { class: 'muted small' }, 'No classes'));
+      })) : CO.empty('calendar-x', 'The timetable is empty', CO.can('timetable') ? 'Use Add class to build the schedule.' : 'Classes will appear here once added.'));
     const add = document.getElementById('add'); if (add) add.onclick = () => edit();
     el.onclick = e => {
       const b = e.target.closest('button[data-edit],button[data-del]'); if (!b) return;
@@ -203,17 +230,25 @@ window.CO = { views: {}, add: {} };
     const u = URL.createObjectURL(rec.blob), a = document.createElement('a'); a.href = u; a.download = r.fileName; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000);
   }
   CO.views.resources = el => {
-    const sel = (id, label, arr, cur) => `<select id="${id}" aria-label="${label}">${['All ' + label.toLowerCase() + 's', ...arr].map((o, i) => `<option value="${i ? o : 'All'}" ${(i ? o : 'All') === cur ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
-    el.innerHTML = CO.head('Study Resources', 'Notes, question banks and reference material.', CO.can('resources') ? '<button class="btn primary" id="add"><i data-lucide="upload"></i>Upload file</button>' : '') +
-      '<div class="notice-inline"><i data-lucide="hard-drive"></i><span>Uploaded files live only in this browser. They are not shared with other users or devices.</span></div>' +
-      `<div class="toolbar"><div class="search"><i data-lucide="search"></i><input id="rs" type="search" placeholder="Search resources" value="${CO.esc(q.s)}"></div>${sel('rsub', 'Subject', CO.SUBJECTS, q.sub)}${sel('rsem', 'Semester', CO.SEMS, q.sem)}</div><div id="rl"></div>`;
+    const h = CO.h;
+    const sel = (id, label, arr, cur) => h('select', { id, 'aria-label': label }, ['All ' + label.toLowerCase() + 's', ...arr].map((o, i) => h('option', { value: i ? o : 'All', selected: (i ? o : 'All') === cur }, o)));
+    CO.put(el, CO.head('Study Resources', 'Notes, question banks and reference material.', CO.can('resources') && h('button', { class: 'btn primary', id: 'add' }, CO.icon('upload'), 'Upload file')),
+      h('div', { class: 'notice-inline' }, CO.icon('hard-drive'), h('span', null, 'Uploaded files live only in this browser. They are not shared with other users or devices.')),
+      h('div', { class: 'toolbar' },
+        h('div', { class: 'search' }, CO.icon('search'), h('input', { id: 'rs', type: 'search', placeholder: 'Search resources', value: q.s })),
+        sel('rsub', 'Subject', CO.SUBJECTS, q.sub), sel('rsem', 'Semester', CO.SEMS, q.sem)),
+      h('div', { id: 'rl' }));
+    const row = r => h('tr', null,
+      h('td', null, h('strong', null, r.title), h('div', { class: 'muted small' }, r.fileName)), h('td', null, r.subject), h('td', null, r.semester), h('td', null, CO.fmtDate(r.date)), h('td', null, size(r.size)),
+      h('td', { class: 'actions' }, h('button', { class: 'btn ghost sm', 'data-dl': r.id, disabled: !r.hasFile }, CO.icon('download'), 'Download'),
+        CO.can('resources') && h('button', { class: 'icon-btn sm danger-text', 'aria-label': 'Delete', 'data-del': r.id }, CO.icon('trash-2'))));
     const list = () => {
       const t = q.s.toLowerCase();
       const items = CO.load('resources', []).filter(r => (q.sub === 'All' || r.subject === q.sub) && (q.sem === 'All' || r.semester === q.sem) && (r.title + r.fileName).toLowerCase().includes(t)).sort((a, b) => b.date.localeCompare(a.date));
-      document.getElementById('rl').innerHTML = items.length ? `<div class="table-wrap"><table><thead><tr><th>Title</th><th>Subject</th><th>Semester</th><th>Uploaded</th><th>Size</th><th></th></tr></thead><tbody>${items.map(r => `<tr>
-        <td><strong>${CO.esc(r.title)}</strong><div class="muted small">${CO.esc(r.fileName)}</div></td><td>${CO.esc(r.subject)}</td><td>${r.semester}</td><td>${CO.fmtDate(r.date)}</td><td>${size(r.size)}</td>
-        <td class="actions"><button class="btn ghost sm" data-dl="${r.id}" ${r.hasFile ? '' : 'disabled'}><i data-lucide="download"></i>Download</button>${CO.can('resources') ? `<button class="icon-btn sm danger-text" aria-label="Delete" data-del="${r.id}"><i data-lucide="trash-2"></i></button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
-        : CO.empty('folder-open', 'No resources found', q.s || q.sub !== 'All' || q.sem !== 'All' ? 'Try changing the search or filters.' : 'Uploaded files will appear here.');
+      CO.put(document.getElementById('rl'), items.length ? h('div', { class: 'table-wrap' }, h('table', null,
+        h('thead', null, h('tr', null, ['Title', 'Subject', 'Semester', 'Uploaded', 'Size', ''].map(c => h('th', null, c)))),
+        h('tbody', null, items.map(row))))
+        : CO.empty('folder-open', 'No resources found', q.s || q.sub !== 'All' || q.sem !== 'All' ? 'Try changing the search or filters.' : 'Uploaded files will appear here.'));
       CO.icons();
     };
     list();
@@ -250,15 +285,22 @@ window.CO = { views: {}, add: {} };
     });
   }
   CO.add.event = () => edit();
-  const card = e => `<article class="event"><div class="date-chip"><b>${new Date(e.date + 'T00:00').getDate()}</b><span>${new Date(e.date + 'T00:00').toLocaleString('en-IN', { month: 'short' })}</span></div>
-    <div><h3>${CO.esc(e.title)}</h3><div class="muted small"><i data-lucide="clock"></i>${CO.fmtTime(e.time)} &nbsp; <i data-lucide="map-pin"></i>${CO.esc(e.venue)}</div><p>${CO.esc(e.description)}</p>
-    ${CO.can('events') ? `<div class="row actions"><button class="btn ghost sm" data-edit="${e.id}"><i data-lucide="pencil"></i>Edit</button><button class="btn ghost sm danger-text" data-del="${e.id}"><i data-lucide="trash-2"></i>Delete</button></div>` : ''}</div></article>`;
+  const card = e => {
+    const h = CO.h, d = new Date(e.date + 'T00:00');
+    return h('article', { class: 'event' }, h('div', { class: 'date-chip' }, h('b', null, d.getDate()), h('span', null, d.toLocaleString('en-IN', { month: 'short' }))),
+      h('div', null, h('h3', null, e.title),
+        h('div', { class: 'muted small' }, CO.icon('clock'), `${CO.fmtTime(e.time)} \u00a0 `, CO.icon('map-pin'), e.venue), h('p', null, e.description),
+        CO.can('events') && h('div', { class: 'row actions' },
+          h('button', { class: 'btn ghost sm', 'data-edit': e.id }, CO.icon('pencil'), 'Edit'),
+          h('button', { class: 'btn ghost sm danger-text', 'data-del': e.id }, CO.icon('trash-2'), 'Delete'))));
+  };
   CO.views.events = el => {
     const all = CO.load('events', []), t = CO.today();
     const up = all.filter(e => e.date >= t).sort((a, b) => a.date.localeCompare(b.date)), past = all.filter(e => e.date < t).sort((a, b) => b.date.localeCompare(a.date));
-    el.innerHTML = CO.head('Campus Events', 'What is happening on campus.', CO.can('events') ? '<button class="btn primary" id="add"><i data-lucide="plus"></i>Add event</button>' : '') +
-      '<h2 class="sec">Upcoming events</h2>' + (up.length ? up.map(card).join('') : CO.empty('calendar-off', 'No upcoming events', CO.can('events') ? 'Use Add event to schedule one.' : 'Check back soon.')) +
-      (past.length ? '<h2 class="sec">Past events</h2><div class="past">' + past.map(card).join('') + '</div>' : '');
+    const h = CO.h;
+    CO.put(el, CO.head('Campus Events', 'What is happening on campus.', CO.can('events') && h('button', { class: 'btn primary', id: 'add' }, CO.icon('plus'), 'Add event')),
+      h('h2', { class: 'sec' }, 'Upcoming events'), up.length ? up.map(card) : CO.empty('calendar-off', 'No upcoming events', CO.can('events') ? 'Use Add event to schedule one.' : 'Check back soon.'),
+      past.length > 0 && [h('h2', { class: 'sec' }, 'Past events'), h('div', { class: 'past' }, past.map(card))]);
     const add = document.getElementById('add'); if (add) add.onclick = () => edit();
     el.onclick = ev => {
       const b = ev.target.closest('button[data-edit],button[data-del]'); if (!b) return;
@@ -272,19 +314,28 @@ window.CO = { views: {}, add: {} };
   const NAV = [['overview', 'Overview', 'layout-dashboard'], ['notices', 'Notice Board', 'megaphone'], ['timetable', 'Timetable', 'calendar-days'], ['resources', 'Study Resources', 'library'],
     ['events', 'Campus Events', 'calendar-check'], ['students', 'Student Information', 'graduation-cap'], ['faculty', 'Faculty Information', 'users'], ['settings', 'Settings', 'settings']];
   const $ = id => document.getElementById(id);
-  CO.head = (t, s, a = '') => `<div class="page-head"><div><h1>${t}</h1><p class="muted">${s}</p></div><div class="actions">${a}</div></div>`;
-  CO.empty = (i, t, s) => `<div class="empty"><i data-lucide="${i}"></i><h3>${t}</h3><p class="muted">${s}</p></div>`;
+  CO.head = (t, s, a) => CO.h('div', { class: 'page-head' }, CO.h('div', null, CO.h('h1', null, t), CO.h('p', { class: 'muted' }, s)), CO.h('div', { class: 'actions' }, a));
+  CO.empty = (i, t, s) => CO.h('div', { class: 'empty' }, CO.icon(i), CO.h('h3', null, t), CO.h('p', { class: 'muted' }, s));
+  /* only known priority values are used as CSS class names */
+  CO.level = p => ['High', 'Medium', 'Low'].includes(p) ? p : '';
   CO.icons = () => window.lucide && lucide.createIcons();
   CO.refresh = () => render(true);
-  const route = () => { const h = location.hash.slice(1); return NAV.some(n => n[0] === h) ? h : 'overview'; };
+  const menu = () => NAV.filter(n => CO.canSee(n[0]));
+  /* An address the role may not open falls back to the overview. */
+  const route = () => {
+    const v = location.hash.slice(1);
+    if (menu().some(n => n[0] === v)) return v;
+    if (NAV.some(n => n[0] === v)) history.replaceState(null, '', '#overview');
+    return 'overview';
+  };
   let token = 0;
   function render(instant) {
     if (!CO.role) return;
     const v = route(), el = $('view'), my = ++token;
-    $('nav').innerHTML = NAV.map(n => `<a href="#${n[0]}" class="${n[0] === v ? 'active' : ''}" ${n[0] === v ? 'aria-current="page"' : ''}><i data-lucide="${n[2]}"></i>${n[1]}</a>`).join('');
+    CO.put($('nav'), menu().map(n => CO.h('a', { href: '#' + n[0], class: n[0] === v ? 'active' : '', 'aria-current': n[0] === v && 'page' }, CO.icon(n[2]), n[1])));
     document.title = NAV.find(n => n[0] === v)[1] + ' | CampusOne';
     const run = () => { if (my !== token) return; el.onclick = null; CO.views[v](el); CO.icons(); };
-    if (instant) run(); else { el.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton short"></div>'; setTimeout(run, 160); }
+    if (instant) run(); else { CO.put(el, ['skeleton', 'skeleton', 'skeleton short'].map(c => CO.h('div', { class: c }))); setTimeout(run, 160); }
     CO.icons(); document.body.classList.remove('nav-open');
     $('dot').hidden = !CO.load('notices', []).some(n => n.priority === 'High');
   }
@@ -300,7 +351,10 @@ window.CO = { views: {}, add: {} };
   $('bell').onclick = () => {
     const was = !$('np').hidden; hide(); if (was) return;
     const n = CO.load('notices', []).sort((a, b) => (a.priority === 'High' ? 0 : 1) - (b.priority === 'High' ? 0 : 1) || b.date.localeCompare(a.date)).slice(0, 5);
-    $('np').innerHTML = '<h4>Latest notices</h4>' + (n.map(x => `<button data-go="notices"><span class="badge ${x.priority}">${x.priority}</span>${CO.esc(x.title)}</button>`).join('') || '<p class="muted small pad">No notices yet.</p>') + '<button class="all" data-go="notices">View all notices</button>';
+    const h = CO.h;
+    CO.put($('np'), h('h4', null, 'Latest notices'),
+      n.length ? n.map(x => h('button', { 'data-go': 'notices' }, h('span', { class: 'badge ' + CO.level(x.priority) }, x.priority), x.title)) : h('p', { class: 'muted small pad' }, 'No notices yet.'),
+      h('button', { class: 'all', 'data-go': 'notices' }, 'View all notices'));
     $('np').hidden = false;
   };
   $('gs').oninput = e => {
@@ -309,9 +363,10 @@ window.CO = { views: {}, add: {} };
     CO.load('notices', []).forEach(x => x.title.toLowerCase().includes(t) && hit.push(['notices', 'megaphone', x.title, 'Notice']));
     CO.load('events', []).forEach(x => x.title.toLowerCase().includes(t) && hit.push(['events', 'calendar-check', x.title, 'Event']));
     CO.load('resources', []).forEach(x => x.title.toLowerCase().includes(t) && hit.push(['resources', 'library', x.title, 'Resource']));
-    CO.load('students', []).forEach(x => x.name.toLowerCase().includes(t) && hit.push(['students', 'graduation-cap', x.name, 'Student']));
+    if (CO.canSee('students')) CO.load('students', []).forEach(x => x.name.toLowerCase().includes(t) && hit.push(['students', 'graduation-cap', x.name, 'Student']));
     CO.load('faculty', []).forEach(x => x.name.toLowerCase().includes(t) && hit.push(['faculty', 'users', x.name, 'Faculty']));
-    $('sp').innerHTML = hit.length ? hit.slice(0, 8).map(h => `<button data-go="${h[0]}"><i data-lucide="${h[1]}"></i>${CO.esc(h[2])}<small>${h[3]}</small></button>`).join('') : '<p class="muted small pad">No matches found.</p>';
+    const h = CO.h;
+    CO.put($('sp'), hit.length ? hit.slice(0, 8).map(r => h('button', { 'data-go': r[0] }, CO.icon(r[1]), r[2], h('small', null, r[3]))) : h('p', { class: 'muted small pad' }, 'No matches found.'));
     $('sp').hidden = false; CO.icons();
   };
 
@@ -323,20 +378,21 @@ window.CO = { views: {}, add: {} };
     const quick = { Student: [['timetable', 'calendar-days', 'View timetable'], ['resources', 'library', 'Find study material'], ['notices', 'megaphone', 'Read notices'], ['events', 'calendar-check', 'See events']],
       Faculty: [['notice', 'megaphone', 'Post a notice'], ['cls', 'calendar-plus', 'Add a class'], ['resource', 'upload', 'Upload material'], ['event', 'party-popper', 'Add an event']],
       Admin: [['notice', 'megaphone', 'Post a notice'], ['event', 'party-popper', 'Add an event'], ['student', 'user-plus', 'Add a student'], ['faculty', 'user-plus', 'Add a faculty member']] }[CO.role];
-    const li = (arr, f, empty) => arr.length ? arr.map(f).join('') : `<p class="muted small">${empty}</p>`;
-    el.innerHTML = `<section class="hero"><div><h1>Welcome to CampusOne</h1><p>Lamrin Tech Skills University, Punjab. Notices, timetable, study material and events in one place.</p></div><span class="hero-role">Signed in as ${CO.role}</span></section>
-      <div class="stats">
-        <div class="stat"><span class="muted small">Students</span><b>${CO.load('students', []).length}</b></div>
-        <div class="stat"><span class="muted small">Faculty</span><b>${CO.load('faculty', []).length}</b></div>
-        <div class="stat"><span class="muted small">Notices</span><b>${CO.load('notices', []).length}</b></div>
-        <div class="stat"><span class="muted small">Upcoming events</span><b>${upAll.length}</b></div></div>
-      <h2 class="sec">Quick access</h2><div class="quick">${quick.map(q => CO.add[q[0]] ? `<button data-add="${q[0]}"><i data-lucide="${q[1]}"></i>${q[2]}</button>` : `<button data-go="${q[0]}"><i data-lucide="${q[1]}"></i>${q[2]}</button>`).join('')}</div>
-      <div class="cols">
-        <section class="card"><header><h3>Latest announcements</h3><a href="#notices">View all</a></header>${li(notices, n => `<div class="li"><span class="badge ${n.priority}">${n.priority}</span><div><b>${CO.esc(n.title)}</b><div class="muted small">${n.category} on ${CO.fmtDate(n.date)}</div></div></div>`, 'No notices yet.')}</section>
-        <section class="card"><header><h3>Today's timetable <span class="muted small">${CO.todayName()}</span></h3><a href="#timetable">Full week</a></header>${li(slots, t => `<div class="li"><span class="time">${CO.fmtTime(t.start)}</span><div><b>${CO.esc(t.subject)}</b><div class="muted small">${CO.esc(t.faculty)}, ${CO.esc(t.room)}</div></div></div>`, 'No classes scheduled today.')}</section>
-        <section class="card"><header><h3>Upcoming events</h3><a href="#events">View all</a></header>${li(events, e => `<div class="li"><span class="time">${CO.fmtDate(e.date).replace(/ \d{4}$/, '')}</span><div><b>${CO.esc(e.title)}</b><div class="muted small">${CO.esc(e.venue)}, ${CO.fmtTime(e.time)}</div></div></div>`, 'No upcoming events.')}</section>
-        <section class="card"><header><h3>Recent resources</h3><a href="#resources">View all</a></header>${li(res, r => `<div class="li"><i data-lucide="file-text"></i><div><b>${CO.esc(r.title)}</b><div class="muted small">${CO.esc(r.subject)}, ${r.semester}</div></div></div>`, 'No resources uploaded yet.')}</section>
-      </div>`;
+    const h = CO.h;
+    const li = (arr, f, empty) => arr.length ? arr.map(f) : h('p', { class: 'muted small' }, empty);
+    const stats = [CO.canSee('students') && ['Students', CO.load('students', []).length], ['Faculty', CO.load('faculty', []).length], ['Notices', CO.load('notices', []).length], ['Upcoming events', upAll.length]].filter(Boolean);
+    const card = (title, link, text, body) => h('section', { class: 'card' }, h('header', null, h('h3', null, title), h('a', { href: link }, text)), body);
+    const item = (lead, title, detail) => h('div', { class: 'li' }, lead, h('div', null, h('b', null, title), h('div', { class: 'muted small' }, detail)));
+    CO.put(el,
+      h('section', { class: 'hero' }, h('div', null, h('h1', null, 'Welcome to CampusOne'), h('p', null, 'Lamrin Tech Skills University, Punjab. Notices, timetable, study material and events in one place.')), h('span', { class: 'hero-role' }, `Signed in as ${CO.role}`)),
+      h('div', { class: stats.length === 3 ? 'stats three' : 'stats' }, stats.map(x => h('div', { class: 'stat' }, h('span', { class: 'muted small' }, x[0]), h('b', null, x[1])))),
+      h('h2', { class: 'sec' }, 'Quick access'),
+      h('div', { class: 'quick' }, quick.map(q => h('button', CO.add[q[0]] ? { 'data-add': q[0] } : { 'data-go': q[0] }, CO.icon(q[1]), q[2]))),
+      h('div', { class: 'cols' },
+        card('Latest announcements', '#notices', 'View all', li(notices, n => item(h('span', { class: 'badge ' + CO.level(n.priority) }, n.priority), n.title, `${n.category} on ${CO.fmtDate(n.date)}`), 'No notices yet.')),
+        card(["Today's timetable ", h('span', { class: 'muted small' }, CO.todayName())], '#timetable', 'Full week', li(slots, t => item(h('span', { class: 'time' }, CO.fmtTime(t.start)), t.subject, `${t.faculty}, ${t.room}`), 'No classes scheduled today.')),
+        card('Upcoming events', '#events', 'View all', li(events, e => item(h('span', { class: 'time' }, CO.fmtDate(e.date).replace(/ \d{4}$/, '')), e.title, `${e.venue}, ${CO.fmtTime(e.time)}`), 'No upcoming events.')),
+        card('Recent resources', '#resources', 'View all', li(res, r => item(CO.icon('file-text'), r.title, `${r.subject}, ${r.semester}`), 'No resources uploaded yet.'))));
   };
 
   /* student and faculty directories */
@@ -364,16 +420,22 @@ window.CO = { views: {}, add: {} };
   CO.add.student = () => editPerson('students'); CO.add.faculty = () => editPerson('faculty');
   ['students', 'faculty'].forEach(kind => {
     CO.views[kind] = el => {
-      const st = kind === 'students', data = CO.load(kind, []), q = dq[kind], depts = ['All', ...new Set(data.map(x => x.dept))];
-      el.innerHTML = CO.head(st ? 'Student Information' : 'Faculty Information', st ? 'Student directory.' : 'Faculty directory.', CO.can(kind) ? `<button class="btn primary" id="add"><i data-lucide="user-plus"></i>Add ${st ? 'student' : 'faculty member'}</button>` : '') +
-        `<div class="toolbar"><div class="search"><i data-lucide="search"></i><input id="ds" type="search" placeholder="Search by name" value="${CO.esc(q.s)}"></div>
-        <select id="dd" aria-label="Department">${depts.map(d => `<option value="${d}" ${d === q.d ? 'selected' : ''}>${d === 'All' ? 'All departments' : d}</option>`).join('')}</select></div><div id="dl"></div>`;
+      if (!CO.canSee(kind)) { CO.put(el); return; }
+      const h = CO.h, st = kind === 'students', data = CO.load(kind, []), q = dq[kind], depts = ['All', ...new Set(data.map(x => x.dept))];
+      CO.put(el, CO.head(st ? 'Student Information' : 'Faculty Information', st ? 'Student directory.' : 'Faculty directory.', CO.can(kind) && h('button', { class: 'btn primary', id: 'add' }, CO.icon('user-plus'), `Add ${st ? 'student' : 'faculty member'}`)),
+        h('div', { class: 'toolbar' },
+          h('div', { class: 'search' }, CO.icon('search'), h('input', { id: 'ds', type: 'search', placeholder: 'Search by name', value: q.s })),
+          h('select', { id: 'dd', 'aria-label': 'Department' }, depts.map(d => h('option', { value: String(d), selected: d === q.d }, d === 'All' ? 'All departments' : d)))),
+        h('div', { id: 'dl' }));
+      const person = x => h('div', { class: 'person' }, h('span', { class: 'avatar' }, x.name.replace(/^(Dr\.|Prof\.) /, '').split(' ').map(w => w[0]).join('').slice(0, 2)),
+        h('div', null, h('b', null, x.name), h('div', { class: 'muted small' }, `${x.dept}, ${st ? x.sem : x.role}`), h('div', { class: 'muted small' }, st ? `Roll no. ${x.rollNo}` : `Subject: ${x.area}`)),
+        CO.can(kind) && h('span', { class: 'row actions' },
+          h('button', { class: 'icon-btn sm', 'aria-label': 'Edit', 'data-edit': x.id }, CO.icon('pencil')),
+          h('button', { class: 'icon-btn sm danger-text', 'aria-label': 'Delete', 'data-del': x.id }, CO.icon('trash-2'))));
       const list = () => {
         const r = data.filter(x => (q.d === 'All' || x.dept === q.d) && x.name.toLowerCase().includes(q.s.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
-        $('dl').innerHTML = r.length ? `<div class="dir">${r.map(x => `<div class="person"><span class="avatar">${CO.esc(x.name.replace(/^(Dr\.|Prof\.) /, '').split(' ').map(w => w[0]).join('').slice(0, 2))}</span><div><b>${CO.esc(x.name)}</b>
-          <div class="muted small">${CO.esc(x.dept)}, ${CO.esc(st ? x.sem : x.role)}</div><div class="muted small">${st ? 'Roll no. ' + CO.esc(x.rollNo) : 'Subject: ' + CO.esc(x.area)}</div></div>
-          ${CO.can(kind) ? `<span class="row actions"><button class="icon-btn sm" aria-label="Edit" data-edit="${x.id}"><i data-lucide="pencil"></i></button><button class="icon-btn sm danger-text" aria-label="Delete" data-del="${x.id}"><i data-lucide="trash-2"></i></button></span>` : ''}</div>`).join('')}</div>`
-          : CO.empty(st ? 'graduation-cap' : 'users', data.length ? 'No matches found' : `No ${st ? 'students' : 'faculty'} added yet`, data.length ? 'Try a different name or department.' : CO.can(kind) ? 'Use the add button to start the directory.' : 'Records will appear here once added.');
+        CO.put($('dl'), r.length ? h('div', { class: 'dir' }, r.map(person))
+          : CO.empty(st ? 'graduation-cap' : 'users', data.length ? 'No matches found' : `No ${st ? 'students' : 'faculty'} added yet`, data.length ? 'Try a different name or department.' : CO.can(kind) ? 'Use the add button to start the directory.' : 'Records will appear here once added.'));
         CO.icons();
       };
       list();
@@ -391,9 +453,11 @@ window.CO = { views: {}, add: {} };
   /* settings */
   CO.views.settings = el => {
     const admin = CO.can('reset');
-    el.innerHTML = CO.head('Settings', 'Preferences for this browser.') +
-      `<section class="card narrow"><h3>Data</h3><p class="muted small">${admin ? 'Everything you add is saved in this browser only. Clearing removes all notices, classes, events, resources and directory records.' : 'Records are saved in this browser only. Only an Admin can clear them.'}</p>
-        ${admin ? '<button class="btn danger" id="reset"><i data-lucide="trash-2"></i>Clear all data</button>' : ''}</section>`;
+    const h = CO.h;
+    CO.put(el, CO.head('Settings', 'Preferences for this browser.'),
+      h('section', { class: 'card narrow' }, h('h3', null, 'Data'),
+        h('p', { class: 'muted small' }, admin ? 'Everything you add is saved in this browser only. Clearing removes all notices, classes, events, resources and directory records.' : 'Records are saved in this browser only. Only an Admin can clear them.'),
+        admin && h('button', { class: 'btn danger', id: 'reset' }, CO.icon('trash-2'), 'Clear all data')));
     const reset = $('reset');
     if (reset) reset.onclick = () => CO.allow('reset') && CO.confirm('Clear all data and uploaded files? This cannot be undone.', async () => { if (!(await CO.reset())) return; CO.toast('All data cleared'); render(true); }, 'Clear data');
   };

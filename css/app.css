@@ -73,6 +73,7 @@ main:focus{outline:none}
 .toolbar{display:flex;gap:10px;margin-bottom:18px;flex-wrap:wrap}.toolbar select{width:auto;min-width:170px}.toolbar .search{min-width:220px}
 .sec{font-size:1.05rem;margin:26px 0 12px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.stats.three{grid-template-columns:repeat(3,1fr)}
 .stat{border:1px solid var(--line);border-radius:12px;padding:16px;box-shadow:var(--shadow)}
 .stat b{display:block;font-size:1.9rem;color:var(--navy);letter-spacing:-.02em;margin-top:4px}
 .quick{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
@@ -118,6 +119,7 @@ body,.main{background:#F5F8FF}
 .hero h1{color:#fff;font-size:1.7rem}.hero p{color:#DCE7FF;max-width:520px}
 .hero-role{background:rgba(255,255,255,.16);padding:6px 14px;border-radius:999px;font-weight:600;font-size:.85rem}
 @media (max-width:1100px){.stats,.quick{grid-template-columns:repeat(2,1fr)}.date{display:none}.role span{display:none}.week{grid-template-columns:repeat(6,200px)}}
+@media (max-width:1100px){.stats.three{grid-template-columns:repeat(2,1fr)}.stats.three .stat:last-child{grid-column:span 2}}
 @media (max-width:860px){
   .sidebar{position:fixed;left:0;top:0;transform:translateX(-100%);transition:transform .22s ease;box-shadow:0 0 40px rgba(0,0,0,.3)}
   body.nav-open .sidebar{transform:none}
